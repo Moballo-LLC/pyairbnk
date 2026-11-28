@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
+from bleak_retry_connector import BleakClientWithServiceCache
 
 from pyairbnk import AirbnkBleClient, AirbnkBleError, decrypt_bootstrap
 
@@ -101,13 +102,26 @@ async def test_connection_is_inside_command_timeout() -> None:
     )
     client = AirbnkBleClient(lambda: SimpleNamespace(address="fixture"), name="test")
 
-    async def delayed_connection(*args, **kwargs):
-        await asyncio.sleep(1)
-        pytest.fail("connection exceeded command timeout")
+    async def connect_with_backend(client_class, *args, **kwargs):
+        partial_client = object.__new__(client_class)
+        await partial_client.connect()
+        return partial_client
 
     with (
-        patch("pyairbnk.ble.establish_connection", delayed_connection),
-        pytest.raises(AirbnkBleError, match="Timed out"),
+        patch("pyairbnk.ble.establish_connection", connect_with_backend),
+        patch.object(
+            BleakClientWithServiceCache, "connect", lambda self: asyncio.sleep(1)
+        ),
+        patch.object(
+            BleakClientWithServiceCache,
+            "is_connected",
+            new_callable=PropertyMock,
+            return_value=True,
+        ),
+        patch.object(
+            BleakClientWithServiceCache, "disconnect", new_callable=AsyncMock
+        ) as disconnect,
+        pytest.raises(AirbnkBleError, match="Timed out connecting"),
     ):
         await client.async_send_operation(
             operation=1,
@@ -115,3 +129,4 @@ async def test_connection_is_inside_command_timeout() -> None:
             bootstrap=bootstrap,
             command_timeout=0.01,
         )
+    disconnect.assert_awaited_once()

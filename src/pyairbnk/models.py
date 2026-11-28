@@ -80,7 +80,7 @@ class AirbnkCloudLock:
     """Lock details returned from the Airbnk cloud."""
 
     serial_number: str = field(repr=False)
-    device_name: str
+    device_name: str = field(repr=False)
     lock_model: str
     hardware_version: str
     app_key: str = field(repr=False)

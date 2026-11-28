@@ -83,3 +83,5 @@ This library was built from the local BLE work in `Airbnk BLE` and informed by
 the earlier GPLv3 reverse-engineering efforts in
 [rospogrigio/airbnk_mqtt](https://github.com/rospogrigio/airbnk_mqtt) and
 [rospogrigio/airbnk_cloud](https://github.com/rospogrigio/airbnk_cloud).
+
+BLE operations allow up to `command_timeout` seconds to establish a connection and then a separate `command_timeout` for writes and status confirmation.

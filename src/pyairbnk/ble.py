@@ -26,6 +26,20 @@ if TYPE_CHECKING:
 READ_STATUS_RETRY_DELAY_SECONDS = 0.1
 
 
+class _AirbnkBleakClient(BleakClientWithServiceCache):
+    """Clean up partial connections before handing control back to the connector."""
+
+    async def connect(self, **kwargs: Any) -> None:
+        try:
+            await super().connect(**kwargs)
+        except (asyncio.CancelledError, TimeoutError, BleakError):
+            if self.is_connected:
+                with suppress(BleakError, TimeoutError):
+                    async with asyncio_timeout(5):
+                        await self.disconnect()
+            raise
+
+
 class AirbnkBleClient:
     """Execute Airbnk BLE commands using a provided BLE device callback."""
 
@@ -56,8 +70,8 @@ class AirbnkBleClient:
         frame_one, frame_two = split_operation_frames(operation_code)
         client = None
         try:
+            client = await self._async_connect(ble_device, command_timeout)
             async with asyncio_timeout(command_timeout):
-                client = await self._async_connect(ble_device)
                 await client.write_gatt_char(
                     AIRBNK_WRITE_CHARACTERISTIC_UUID,
                     frame_one,
@@ -90,10 +104,7 @@ class AirbnkBleClient:
         ble_device = self._current_ble_device()
         client = None
         try:
-            async with asyncio_timeout(command_timeout):
-                client = await self._async_connect(ble_device)
-        except TimeoutError as err:
-            raise AirbnkBleError(f"Timed out connecting to {self._name}") from err
+            client = await self._async_connect(ble_device, command_timeout)
         except BleakError as err:
             raise AirbnkBleError(
                 f"Bluetooth error while probing {self._name}: {err}"
@@ -103,14 +114,18 @@ class AirbnkBleClient:
                 with suppress(BleakError):
                     await client.disconnect()
 
-    async def _async_connect(self, ble_device: BLEDevice) -> Any:
-        return await establish_connection(
-            BleakClientWithServiceCache,
-            ble_device,
-            self._name,
-            max_attempts=1,
-            ble_device_callback=self._current_ble_device,
-        )
+    async def _async_connect(self, ble_device: BLEDevice, timeout: float) -> Any:
+        try:
+            async with asyncio_timeout(timeout):
+                return await establish_connection(
+                    _AirbnkBleakClient,
+                    ble_device,
+                    self._name,
+                    max_attempts=1,
+                    ble_device_callback=self._current_ble_device,
+                )
+        except TimeoutError as err:
+            raise AirbnkBleError(f"Timed out connecting to {self._name}") from err
 
     async def _async_read_status_until_valid(
         self,

@@ -187,3 +187,9 @@ def test_decrypt_bootstrap_rejects_missing_models() -> None:
 def test_battery_profile_rejects_nonfinite_voltage(voltage) -> None:
     with pytest.raises(AirbnkProtocolError, match="finite"):
         battery_profile_from_voltage_points([2.4, voltage])
+
+
+def test_invalid_bootstrap_key_is_a_protocol_error() -> None:
+    fixture = build_bootstrap_fixture()
+    with pytest.raises(AirbnkProtocolError):
+        decrypt_bootstrap(fixture["lock_sn"], fixture["new_sninfo"], "x" * 21)

@@ -246,7 +246,17 @@ def calculate_battery_percentage(
 
 
 def decrypt_bootstrap(lock_sn: str, new_sninfo: str, app_key: str) -> BootstrapData:
-    """Decrypt Airbnk bootstrap data and extract the working keys."""
+    """Decrypt bootstrap data, exposing a protocol error for invalid input."""
+
+    try:
+        return _decrypt_bootstrap(lock_sn, new_sninfo, app_key)
+    except AirbnkProtocolError:
+        raise
+    except (ValueError, IndexError) as err:
+        raise AirbnkProtocolError("Invalid Airbnk bootstrap data") from err
+
+
+def _decrypt_bootstrap(lock_sn: str, new_sninfo: str, app_key: str) -> BootstrapData:
 
     try:
         decoded = base64.b64decode(new_sninfo)
@@ -265,11 +275,7 @@ def decrypt_bootstrap(lock_sn: str, new_sninfo: str, app_key: str) -> BootstrapD
 
     decrypted_lock_sn = decrypted[0:16].decode("utf-8").rstrip("\x00")
     if decrypted_lock_sn != lock_sn:
-        raise AirbnkProtocolError(
-            "lock_sn "
-            f"'{lock_sn}' does not match decrypted bootstrap data "
-            f"'{decrypted_lock_sn}'"
-        )
+        raise AirbnkProtocolError("lock_sn does not match decrypted bootstrap data")
 
     lock_model = decrypted[80:88].decode("utf-8").rstrip("\x00")
     try:
