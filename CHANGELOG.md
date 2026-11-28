@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+- Give BLE connection setup and command I/O separate timeouts. When a connection
+  completes after cancellation or timeout, attempt to disconnect it. New
+  connection attempts fail while cleanup is in progress.
+- Reject malformed cloud responses, bootstrap data and non-finite battery
+  profile values while preserving support for valid empty device lists.
+- Add Python 3.14 to the supported and tested Python versions.
+- Omit sensitive credentials and bootstrap fields from object representations.
+
 ## 1.2.0
 
 - Added provisional `M521` model support and a generic fallback profile for
