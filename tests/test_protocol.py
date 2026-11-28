@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from pyairbnk import (
     AirbnkProtocolError,
     BatteryBreakpoint,
@@ -179,3 +181,9 @@ def test_decrypt_bootstrap_rejects_missing_models() -> None:
         assert "did not include a lock model" in str(err)
     else:
         raise AssertionError("missing model should raise")
+
+
+@pytest.mark.parametrize("voltage", [float("nan"), float("inf"), -float("inf")])
+def test_battery_profile_rejects_nonfinite_voltage(voltage) -> None:
+    with pytest.raises(AirbnkProtocolError, match="finite"):
+        battery_profile_from_voltage_points([2.4, voltage])

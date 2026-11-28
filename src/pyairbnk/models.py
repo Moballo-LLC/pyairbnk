@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,18 +28,18 @@ class ModelProfile:
 class BootstrapData:
     """Derived Airbnk bootstrap data used at runtime."""
 
-    lock_sn: str
+    lock_sn: str = field(repr=False)
     lock_model: str
     profile: str
-    manufacturer_key: bytes
-    binding_key: bytes
+    manufacturer_key: bytes = field(repr=False)
+    binding_key: bytes = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class AdvertisementData:
     """Decoded Airbnk advertisement payload."""
 
-    serial_number: str
+    serial_number: str = field(repr=False)
     board_model: int
     firmware_version: str
     voltage: float
@@ -70,21 +70,21 @@ class StatusResponseData:
 class AirbnkCloudSession:
     """Authenticated cloud session details."""
 
-    email: str
-    user_id: str
-    token: str
+    email: str = field(repr=False)
+    user_id: str = field(repr=False)
+    token: str = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class AirbnkCloudLock:
     """Lock details returned from the Airbnk cloud."""
 
-    serial_number: str
+    serial_number: str = field(repr=False)
     device_name: str
     lock_model: str
     hardware_version: str
-    app_key: str
-    new_sninfo: str
+    app_key: str = field(repr=False)
+    new_sninfo: str = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,5 +92,5 @@ class AirbnkBleOperationResult:
     """Final result from an active BLE lock operation."""
 
     status: StatusResponseData
-    status_payload_hex: str
+    status_payload_hex: str = field(repr=False)
 

@@ -62,6 +62,10 @@ class AirbnkCloudClient:
 
         try:
             data = payload["data"]
+            if not all(data[key] for key in ("email", "token")) or data["userId"] in (
+                None, ""
+            ):
+                raise AirbnkCloudError("The Airbnk login response has empty fields")
             return AirbnkCloudSession(
                 email=str(data["email"]),
                 user_id=str(data["userId"]),
@@ -86,9 +90,17 @@ class AirbnkCloudClient:
             },
         )
 
+        records = payload["data"]
+        if records is None:
+            return []
+        if not isinstance(records, list):
+            raise AirbnkCloudError("Airbnk cloud returned an invalid device list")
         locks: list[AirbnkCloudLock] = []
-        for raw_lock in payload.get("data") or []:
+        for raw_lock in records:
             try:
+                required = ("sn", "deviceType", "appKey", "newSninfo")
+                if not all(raw_lock[k] for k in required):
+                    continue
                 lock = AirbnkCloudLock(
                     serial_number=str(raw_lock["sn"]),
                     device_name=str(raw_lock.get("deviceName") or raw_lock["sn"]),
@@ -122,8 +134,15 @@ class AirbnkCloudClient:
             },
         )
 
-        voltage_configs = (payload.get("data") or {}).get("voltageCfg") or []
+        data = payload["data"]
+        if not isinstance(data, dict):
+            return None
+        voltage_configs = data.get("voltageCfg")
+        if not isinstance(voltage_configs, list):
+            return None
         for raw_profile in voltage_configs:
+            if not isinstance(raw_profile, dict):
+                continue
             if (
                 str(raw_profile.get("fdeviceType")) != lock_model
                 or str(raw_profile.get("fhardwareVersion")) != hardware_version
@@ -198,11 +217,14 @@ class AirbnkCloudClient:
                                 f"{response.status}"
                             )
                         try:
-                            return await response.json(content_type=None)
+                            payload = await response.json(content_type=None)
                         except ValueError as err:
                             raise AirbnkCloudError(
                                 "Airbnk cloud returned invalid JSON"
                             ) from err
+                        if not isinstance(payload, dict):
+                            raise AirbnkCloudError("Airbnk cloud returned invalid data")
+                        return payload
                 except (TimeoutError, ClientError) as err:
                     last_err = err
                     if attempt == AIRBNK_RETRY_ATTEMPTS:

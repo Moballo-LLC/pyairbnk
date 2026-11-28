@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -91,3 +92,26 @@ async def test_ble_client_raises_when_no_device_is_available() -> None:
 
     with pytest.raises(AirbnkBleError, match="No connectable Bluetooth device"):
         await client.async_probe_connectivity(command_timeout=5)
+
+
+async def test_connection_is_inside_command_timeout() -> None:
+    fixture = build_bootstrap_fixture()
+    bootstrap = decrypt_bootstrap(
+        fixture["lock_sn"], fixture["new_sninfo"], fixture["app_key"]
+    )
+    client = AirbnkBleClient(lambda: SimpleNamespace(address="fixture"), name="test")
+
+    async def delayed_connection(*args, **kwargs):
+        await asyncio.sleep(1)
+        pytest.fail("connection exceeded command timeout")
+
+    with (
+        patch("pyairbnk.ble.establish_connection", delayed_connection),
+        pytest.raises(AirbnkBleError, match="Timed out"),
+    ):
+        await client.async_send_operation(
+            operation=1,
+            current_lock_events=1,
+            bootstrap=bootstrap,
+            command_timeout=0.01,
+        )

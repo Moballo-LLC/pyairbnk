@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import math
 import string
 import time
 from collections.abc import Mapping, Sequence
@@ -124,6 +125,8 @@ def normalize_battery_profile(value: Any) -> tuple[BatteryBreakpoint, ...]:
                 "pairs or mappings"
             )
 
+        if not math.isfinite(voltage):
+            raise AirbnkProtocolError("battery_profile voltages must be finite")
         if not 0.0 <= percent <= 100.0:
             raise AirbnkProtocolError(
                 "battery_profile percent values must be between 0 and 100"

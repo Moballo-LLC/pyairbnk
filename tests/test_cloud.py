@@ -100,6 +100,9 @@ async def test_get_locks_filters_incomplete_and_non_lock_devices() -> None:
                             "appKey": "app-key-2",
                             "newSninfo": "bootstrap-2",
                         },
+                        None,
+                        {"sn": "missing-key", "deviceType": "B100",
+                         "appKey": None, "newSninfo": "fixture"},
                         {
                             "sn": "BROKEN-1",
                             "deviceName": "Broken",
@@ -134,6 +137,7 @@ async def test_get_battery_profile_maps_voltage_curve() -> None:
                     "code": 200,
                     "data": {
                         "voltageCfg": [
+                            None,
                             {
                                 "fdeviceType": "B100",
                                 "fhardwareVersion": "1",
@@ -249,3 +253,22 @@ async def test_async_request_raises_helpful_transport_error() -> None:
 
     assert str(err.value) == "Could not reach the Airbnk cloud: Connection error"
     assert "user@example.com" not in str(err.value)
+
+
+@pytest.mark.parametrize("payload", [None, [], "unexpected"])
+async def test_cloud_rejects_non_object_responses(payload) -> None:
+    session = SimpleNamespace(request=MagicMock(return_value=_MockResponse(payload)))
+    with pytest.raises(AirbnkCloudError, match="invalid data"):
+        await AirbnkCloudClient(session).async_request_verification_code(
+            "fixture@example.com"
+        )
+
+
+@pytest.mark.parametrize(
+    "data", [None, {}, {"email": "user", "userId": 1, "token": None}]
+)
+async def test_login_rejects_incomplete_session(data) -> None:
+    response = _MockResponse({"code": 200, "data": data})
+    session = SimpleNamespace(request=MagicMock(return_value=response))
+    with pytest.raises(AirbnkCloudError):
+        await AirbnkCloudClient(session).async_authenticate("fixture@example.com", "0")

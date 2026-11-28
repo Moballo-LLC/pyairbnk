@@ -54,10 +54,10 @@ class AirbnkBleClient:
             bootstrap,
         )
         frame_one, frame_two = split_operation_frames(operation_code)
-        client = await self._async_connect(ble_device)
-
+        client = None
         try:
             async with asyncio_timeout(command_timeout):
+                client = await self._async_connect(ble_device)
                 await client.write_gatt_char(
                     AIRBNK_WRITE_CHARACTERISTIC_UUID,
                     frame_one,
@@ -82,7 +82,7 @@ class AirbnkBleClient:
                 f"Bluetooth error while commanding {self._name}: {err}"
             ) from err
         finally:
-            if getattr(client, "is_connected", False):
+            if client is not None and getattr(client, "is_connected", False):
                 with suppress(BleakError):
                     await client.disconnect()
 
