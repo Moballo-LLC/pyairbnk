@@ -9,6 +9,8 @@ from pyairbnk import (
     MODEL_PROFILE_BY_KEY,
     MODEL_PROFILES,
     SUPPORTED_MODELS,
+    AirbnkCloudSession,
+    BootstrapData,
     __version__,
 )
 
@@ -41,3 +43,12 @@ def test_only_live_validated_profiles_are_marked_validated() -> None:
     for profile in MODEL_PROFILES:
         if profile.key not in live_validated_keys:
             assert profile.validated is False
+
+
+def test_sensitive_bootstrap_and_session_values_are_absent_from_repr():
+    bootstrap = BootstrapData(
+        "serial-secret", "B100", "b100", b"maker-secret", b"binding-secret"
+    )
+    session = AirbnkCloudSession("mail-secret", "user-secret", "token-secret")
+    assert "secret" not in repr(bootstrap)
+    assert "secret" not in repr(session)

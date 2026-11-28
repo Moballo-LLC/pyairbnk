@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -91,3 +92,44 @@ async def test_ble_client_raises_when_no_device_is_available() -> None:
 
     with pytest.raises(AirbnkBleError, match="No connectable Bluetooth device"):
         await client.async_probe_connectivity(command_timeout=5)
+
+
+@pytest.mark.parametrize("caller_cancels", [False, True], ids=["timeout", "cancel"])
+async def test_abandoned_connection_is_closed_without_sending(caller_cancels) -> None:
+    fixture = build_bootstrap_fixture()
+    bootstrap = decrypt_bootstrap(
+        fixture["lock_sn"], fixture["new_sninfo"], fixture["app_key"]
+    )
+    client = AirbnkBleClient(lambda: SimpleNamespace(address="fixture"), name="test")
+
+    started, finish_connect = asyncio.Event(), asyncio.Event()
+    late_client = _FakeBleClient([])
+
+    async def pending_native_connection(*args, **kwargs):
+        started.set()
+        await finish_connect.wait()
+        return late_client
+
+    with patch("pyairbnk.ble.establish_connection", pending_native_connection):
+        operation = asyncio.create_task(
+            client.async_send_operation(
+                operation=1,
+                current_lock_events=1,
+                bootstrap=bootstrap,
+                command_timeout=5 if caller_cancels else 0.01,
+            )
+        )
+        await started.wait()
+        if caller_cancels:
+            operation.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await operation
+        else:
+            with pytest.raises(AirbnkBleError, match="Timed out connecting"):
+                await operation
+        with pytest.raises(AirbnkBleError, match="still closing"):
+            await client.async_probe_connectivity(command_timeout=1)
+        finish_connect.set()
+        await asyncio.gather(*client._cleanup_tasks)
+    late_client.disconnect.assert_awaited_once()
+    late_client.write_gatt_char.assert_not_awaited()

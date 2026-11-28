@@ -40,13 +40,16 @@ jobs:
         run: mypy src/pyairbnk
 
   test:
+    strategy:
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: requirements_test.txt
       - name: Install test dependencies
@@ -63,8 +66,20 @@ jobs:
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-xml
+          name: coverage-${{ matrix.python }}
           path: coverage.xml
+
+  test-status:
+    name: test
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Require every Python version
+        env:
+          TESTS: ${{ needs.test.result }}
+        run: test "$TESTS" = success
 
   build:
     runs-on: ubuntu-latest
