@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+- Give BLE connection setup and command I/O separate timeouts. If a connection
+  completes after cancellation or timeout, disconnect it before starting another.
+- Reject malformed cloud responses, bootstrap data and non-finite battery
+  profile values while preserving support for valid empty device lists.
+- Omit sensitive credentials and bootstrap fields from object representations.
+
 ## 1.2.0
 
 - Added provisional `M521` model support and a generic fallback profile for
