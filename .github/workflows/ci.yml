@@ -69,6 +69,18 @@ jobs:
           name: coverage-${{ matrix.python }}
           path: coverage.xml
 
+  test-status:
+    name: test
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Require every Python version
+        env:
+          TESTS: ${{ needs.test.result }}
+        run: test "$TESTS" = success
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
