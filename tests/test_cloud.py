@@ -326,8 +326,9 @@ async def test_empty_lock_list_remains_empty(records):
     assert await client.async_get_locks(AirbnkCloudSession("user", "1", "token")) == []
 
 
-async def test_nonempty_invalid_device_list_has_cloud_error():
-    response = _MockResponse({"code": 200, "data": {"unknown": True}})
+@pytest.mark.parametrize("records", [{"unknown": True}, False, 0])
+async def test_invalid_device_list_has_cloud_error(records):
+    response = _MockResponse({"code": 200, "data": records})
     client = AirbnkCloudClient(
         SimpleNamespace(request=MagicMock(return_value=response))
     )

@@ -90,7 +90,7 @@ class AirbnkCloudClient:
         )
 
         records = payload["data"]
-        if not records:
+        if records is None or records == {} or records == "":
             return []
         if not isinstance(records, list):
             raise AirbnkCloudError("Airbnk cloud returned an invalid device list")

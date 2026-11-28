@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from asyncio import timeout as asyncio_timeout
 from collections.abc import Callable
 from contextlib import suppress
@@ -22,6 +23,8 @@ from .protocol import (
 
 if TYPE_CHECKING:
     from bleak.backends.device import BLEDevice
+
+_LOGGER = logging.getLogger(__name__)
 
 READ_STATUS_RETRY_DELAY_SECONDS = 0.1
 
@@ -51,6 +54,7 @@ class AirbnkBleClient:
     ) -> None:
         self._ble_device_callback = ble_device_callback
         self._name = name
+        self._cleanup_tasks: set[asyncio.Task[None]] = set()
 
     async def async_send_operation(
         self,
@@ -115,17 +119,43 @@ class AirbnkBleClient:
                     await client.disconnect()
 
     async def _async_connect(self, ble_device: BLEDevice, timeout: float) -> Any:
+        if self._cleanup_tasks:
+            raise AirbnkBleError("A previous Bluetooth connection is still closing")
+        connection = asyncio.create_task(
+            establish_connection(
+                _AirbnkBleakClient,
+                ble_device,
+                self._name,
+                max_attempts=1,
+                ble_device_callback=self._current_ble_device,
+            )
+        )
         try:
             async with asyncio_timeout(timeout):
-                return await establish_connection(
-                    _AirbnkBleakClient,
-                    ble_device,
-                    self._name,
-                    max_attempts=1,
-                    ble_device_callback=self._current_ble_device,
-                )
-        except TimeoutError as err:
-            raise AirbnkBleError(f"Timed out connecting to {self._name}") from err
+                return await asyncio.shield(connection)
+        except (TimeoutError, asyncio.CancelledError) as err:
+            # Cancelling a native connect can drop its waiter while the radio
+            # still connects. Retain ownership until it fails or disconnects.
+            cleanup = asyncio.create_task(self._close_late_connection(connection))
+            self._cleanup_tasks.add(cleanup)
+            cleanup.add_done_callback(self._cleanup_tasks.discard)
+            if isinstance(err, TimeoutError):
+                raise AirbnkBleError(f"Timed out connecting to {self._name}") from err
+            raise
+
+    @staticmethod
+    async def _close_late_connection(connection: asyncio.Task[Any]) -> None:
+        try:
+            client = await connection
+        except Exception:
+            # The original caller has already timed out or cancelled.
+            return
+        try:
+            if client.is_connected:
+                async with asyncio_timeout(5):
+                    await client.disconnect()
+        except Exception:
+            _LOGGER.warning("Could not disconnect an abandoned Airbnk connection")
 
     async def _async_read_status_until_valid(
         self,
