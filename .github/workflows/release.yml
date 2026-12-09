@@ -41,38 +41,6 @@ jobs:
                   f"Release tag {tag!r} does not match pyproject version {version!r}"
               )
 
-          changelog = Path("CHANGELOG.md").read_text()
-          if f"## {version}" not in changelog:
-              raise SystemExit(f"CHANGELOG.md is missing a ## {version} section")
-          PY
-      - name: Install build tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install build
-      - name: Build distributions
-        run: python -m build
-      - name: Upload distributions
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist
-          path: dist/*
-
-  github-release:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Extract changelog section
-        run: |
-          python - <<'PY'
-          import tomllib
-          from pathlib import Path
-
-          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
           lines = Path("CHANGELOG.md").read_text().splitlines()
           heading = f"## {version}"
 
@@ -87,16 +55,44 @@ jobs:
                   end = index
                   break
 
-          body = "\n".join(lines[start:end]).strip()
+          body = "\n".join(lines[start + 1 : end]).rstrip()
           if not body:
               raise SystemExit(f"CHANGELOG.md section {heading} is empty")
-          Path("release-notes.md").write_text(f"{body}\n")
+          Path("release-notes.md").write_text(f"{heading}\n{body}\n")
           PY
+      - name: Install build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install build
+      - name: Build distributions
+        run: python -m build
+      - name: Upload distributions
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/*
+      - name: Upload validated release notes
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  github-release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
       - name: Download distributions
         uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist
+      - name: Download validated release notes
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3.0.5
         with:
