@@ -26,6 +26,10 @@ jobs:
           import tomllib
           from pathlib import Path
 
+          ref_type = os.environ["GITHUB_REF_TYPE"]
+          if ref_type != "tag":
+              raise SystemExit(f"Release workflow must run from a tag, got ref type {ref_type!r}")
+
           tag = os.environ["GITHUB_REF_NAME"]
           if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
               raise SystemExit(f"Release workflow must run from a vX.Y.Z tag, got {tag!r}")
