@@ -52,3 +52,40 @@ def test_sensitive_bootstrap_and_session_values_are_absent_from_repr():
     session = AirbnkCloudSession("mail-secret", "user-secret", "token-secret")
     assert "secret" not in repr(bootstrap)
     assert "secret" not in repr(session)
+
+
+def _workflow_blocks(text: str) -> tuple[list[str], dict[str, list[str]]]:
+    """Split a workflow into its top-level lines and per-job lines."""
+
+    top: list[str] = []
+    jobs: dict[str, list[str]] = {}
+    current: str | None = None
+    in_jobs = False
+    for line in text.splitlines():
+        if line and not line.startswith(" "):
+            in_jobs = line.rstrip() == "jobs:"
+            current = None
+            top.append(line)
+        elif in_jobs and line.startswith("  ") and not line.startswith("   "):
+            current = line.strip().rstrip(":")
+            jobs[current] = []
+        elif in_jobs and current is not None:
+            jobs[current].append(line)
+        else:
+            top.append(line)
+    return top, jobs
+
+
+def test_release_workflow_grants_write_only_to_the_release_job() -> None:
+    """Build tools run with a read token; only the GitHub release job can write."""
+
+    text = (PROJECT_ROOT / ".github/workflows/release.yml").read_text()
+    top, jobs = _workflow_blocks(text)
+
+    assert "permissions:\n  contents: read" in "\n".join(top)
+    assert "contents: write" not in "\n".join(top)
+    assert not any("permissions:" in line for line in jobs["build"])
+    assert "contents: write" not in "\n".join(jobs["build"])
+    release_job = "\n".join(jobs["github-release"])
+    assert "    permissions:\n      contents: write" in release_job
+    assert "contents: write" not in "\n".join(jobs["publish-pypi"])
