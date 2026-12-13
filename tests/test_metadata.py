@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from re import escape
+
+import pytest
+import yaml
 
 from pyairbnk import (
     MODEL_PROFILE_BY_KEY,
@@ -54,38 +58,57 @@ def test_sensitive_bootstrap_and_session_values_are_absent_from_repr():
     assert "secret" not in repr(session)
 
 
-def _workflow_blocks(text: str) -> tuple[list[str], dict[str, list[str]]]:
-    """Split a workflow into its top-level lines and per-job lines."""
+def _contents_permission(permissions: dict[str, str] | str) -> str:
+    if isinstance(permissions, str):
+        return {"read-all": "read", "write-all": "write"}[permissions]
+    return permissions.get("contents", "none")
 
-    top: list[str] = []
-    jobs: dict[str, list[str]] = {}
-    current: str | None = None
-    in_jobs = False
-    for line in text.splitlines():
-        if line and not line.startswith(" "):
-            in_jobs = line.rstrip() == "jobs:"
-            current = None
-            top.append(line)
-        elif in_jobs and line.startswith("  ") and not line.startswith("   "):
-            current = line.strip().rstrip(":")
-            jobs[current] = []
-        elif in_jobs and current is not None:
-            jobs[current].append(line)
-        else:
-            top.append(line)
-    return top, jobs
+
+def _assert_release_contents_permissions(text: str) -> None:
+    # Keep job IDs such as `on` and `yes` from collapsing into a boolean key.
+    workflow = yaml.load(text, Loader=yaml.BaseLoader)
+    default_permissions = workflow["permissions"]
+    contents_by_job = {
+        name: _contents_permission(job.get("permissions", default_permissions))
+        for name, job in workflow["jobs"].items()
+    }
+    writers = {name for name, access in contents_by_job.items() if access == "write"}
+
+    assert writers == {"github-release"}, (
+        f"Unexpected contents writers: {sorted(writers)}"
+    )
+    assert _contents_permission(default_permissions) == "read"
+    assert contents_by_job["build"] == "read"
 
 
 def test_release_workflow_grants_write_only_to_the_release_job() -> None:
     """Build tools run with a read token; only the GitHub release job can write."""
 
     text = (PROJECT_ROOT / ".github/workflows/release.yml").read_text()
-    top, jobs = _workflow_blocks(text)
+    _assert_release_contents_permissions(text)
 
-    assert "permissions:\n  contents: read" in "\n".join(top)
-    assert "contents: write" not in "\n".join(top)
-    assert not any("permissions:" in line for line in jobs["build"])
-    assert "contents: write" not in "\n".join(jobs["build"])
-    release_job = "\n".join(jobs["github-release"])
-    assert "    permissions:\n      contents: write" in release_job
-    assert "contents: write" not in "\n".join(jobs["publish-pypi"])
+
+@pytest.mark.parametrize(
+    ("default_permissions", "extra_job", "writer"),
+    [
+        ("{contents: read}", "announce: {permissions: {contents: write}}", "announce"),
+        ("read-all", "publish-pypi: {permissions: write-all}", "publish-pypi"),
+        ("write-all", "announce: {}", "announce"),
+        ("read-all", "on: {permissions: write-all}\n  yes: {}", "on"),
+    ],
+)
+def test_release_workflow_rejects_unexpected_contents_writers(
+    default_permissions: str, extra_job: str, writer: str
+) -> None:
+    text = f"""\
+permissions: {default_permissions}
+jobs:
+  build: {{permissions: read-all}}
+  github-release: {{permissions: {{contents: write}}}}
+  report: {{permissions: {{}}}}
+  {extra_job}
+"""
+    writers = sorted(["github-release", writer])
+    message = escape(f"Unexpected contents writers: {writers}")
+    with pytest.raises(AssertionError, match=message):
+        _assert_release_contents_permissions(text)
