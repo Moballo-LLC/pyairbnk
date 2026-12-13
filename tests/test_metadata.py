@@ -5,6 +5,8 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from pyairbnk import (
     MODEL_PROFILE_BY_KEY,
     MODEL_PROFILES,
@@ -13,6 +15,7 @@ from pyairbnk import (
     BootstrapData,
     __version__,
 )
+from scripts.release_changelog import release_notes
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +27,21 @@ def test_runtime_version_matches_project_metadata() -> None:
     version = pyproject["project"]["version"]
 
     assert __version__ == version
-    assert f"## {version}" in (PROJECT_ROOT / "CHANGELOG.md").read_text()
+
+
+def test_changelog_has_release_notes() -> None:
+    """The current version should pass the same check as a release build."""
+    release_notes((PROJECT_ROOT / "CHANGELOG.md").read_text(), __version__)
+
+
+def test_release_notes_reject_longer_version_heading() -> None:
+    with pytest.raises(ValueError, match=r"missing a ## 1\.2\.1 section"):
+        release_notes("## 1.2.10\n\n- A different release\n", "1.2.1")
+
+
+def test_release_notes_reject_whitespace_only_body() -> None:
+    with pytest.raises(ValueError, match=r"section ## 1\.2\.1 is empty"):
+        release_notes("## 1.2.1\n \t\n\n## 1.2.0\n\n- Older notes\n", "1.2.1")
 
 
 def test_only_live_validated_profiles_are_marked_validated() -> None:

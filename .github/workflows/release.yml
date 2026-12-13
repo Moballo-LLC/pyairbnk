@@ -26,6 +26,8 @@ jobs:
           import tomllib
           from pathlib import Path
 
+          from scripts.release_changelog import release_notes
+
           ref_type = os.environ["GITHUB_REF_TYPE"]
           if ref_type != "tag":
               raise SystemExit(f"Release workflow must run from a tag, got ref type {ref_type!r}")
@@ -41,24 +43,12 @@ jobs:
                   f"Release tag {tag!r} does not match pyproject version {version!r}"
               )
 
-          lines = Path("CHANGELOG.md").read_text().splitlines()
-          heading = f"## {version}"
-
+          changelog = Path("CHANGELOG.md").read_text()
           try:
-              start = lines.index(heading)
+              notes = release_notes(changelog, version)
           except ValueError as err:
-              raise SystemExit(f"CHANGELOG.md is missing a {heading} section") from err
-
-          end = len(lines)
-          for index in range(start + 1, len(lines)):
-              if lines[index].startswith("## "):
-                  end = index
-                  break
-
-          body = "\n".join(lines[start + 1 : end]).rstrip()
-          if not body:
-              raise SystemExit(f"CHANGELOG.md section {heading} is empty")
-          Path("release-notes.md").write_text(f"{heading}\n{body}\n")
+              raise SystemExit(str(err)) from err
+          Path("release-notes.md").write_text(notes)
           PY
       - name: Install build tools
         run: |
