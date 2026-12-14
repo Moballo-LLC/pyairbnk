@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.2
+
+- Require a matching version tag and nonempty release notes before publishing
+  packages to PyPI or creating a GitHub release. The GitHub release uses the
+  notes validated during the build.
+- Give the package build a read-only repository token and reserve repository
+  write access for the GitHub release job.
+
 ## 1.2.1
 
 - Give BLE connection setup and command I/O separate timeouts. When a connection
