@@ -327,8 +327,13 @@ def parse_advertisement_data(
     payload: bytes,
     *,
     expected_lock_sn: str | None = None,
+    use_advertisement_state_aliases: bool = False,
 ) -> AdvertisementData:
-    """Parse Airbnk manufacturer data."""
+    """Parse manufacturer data using the configured lock's state encoding.
+
+    Pass the model profile's use_advertisement_state_aliases or a per-lock
+    override. Discovery without a known model keeps the original decoding.
+    """
 
     if payload.startswith(b"\xba\xba"):
         payload = payload[2:]
@@ -351,8 +356,16 @@ def parse_advertisement_data(
     lock_state = raw_state_bits
     opens_clockwise = bool(state_flags & 0x80)
 
-    if opens_clockwise and lock_state in (LOCK_STATE_LOCKED, LOCK_STATE_UNLOCKED):
-        lock_state = 1 - lock_state
+    # M531 reports the same aliases as command responses. Only 4 and 5
+    # override orientation. Keep the raw two-bit field for diagnostics.
+    state_code = (state_flags >> 4) & 0x07
+    if use_advertisement_state_aliases and state_code in (4, 5):
+        lock_state = _normalize_status_state(state_code)
+        state_label = describe_status_state_nibble(state_code)
+    else:
+        if opens_clockwise and lock_state in (LOCK_STATE_LOCKED, LOCK_STATE_UNLOCKED):
+            lock_state = 1 - lock_state
+        state_label = describe_advert_state_bits(raw_state_bits, opens_clockwise)
 
     return AdvertisementData(
         serial_number=serial_number,
@@ -362,7 +375,7 @@ def parse_advertisement_data(
         lock_events=lock_events,
         lock_state=lock_state,
         raw_state_bits=raw_state_bits,
-        raw_state_label=describe_advert_state_bits(raw_state_bits, opens_clockwise),
+        raw_state_label=state_label,
         opens_clockwise=opens_clockwise,
         is_low_battery=bool(battery_flags & 0x10),
         state_flags=state_flags,
