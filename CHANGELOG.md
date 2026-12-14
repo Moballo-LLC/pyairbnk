@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Enable remote locking in the M531 profile and support its advertisement
+  state aliases. Pass `use_advertisement_state_aliases` from the model profile
+  to `parse_advertisement_data` to opt in. Existing calls are unchanged.
+
 ## 1.2.1
 
 - Give BLE connection setup and command I/O separate timeouts. When a connection

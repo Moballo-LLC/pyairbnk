@@ -73,7 +73,8 @@ MODEL_PROFILES: tuple[ModelProfile, ...] = (
         key="m531",
         models=("M531",),
         default_battery_profile=_M_SERIES_BATTERY_PROFILE,
-        supports_remote_lock=False,
+        supports_remote_lock=True,
+        use_advertisement_state_aliases=True,
         validated=False,
     ),
     ModelProfile(

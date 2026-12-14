@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pyairbnk import (
+    MODEL_PROFILES,
     AirbnkProtocolError,
     BatteryBreakpoint,
     battery_profile_from_legacy_thresholds,
@@ -13,6 +14,7 @@ from pyairbnk import (
     decrypt_bootstrap,
     extract_manufacturer_payload,
     generate_operation_code,
+    get_model_profile,
     parse_advertisement_data,
     parse_status_response,
     serial_numbers_match,
@@ -129,6 +131,48 @@ def test_legacy_thresholds_preserve_three_point_curve() -> None:
         BatteryBreakpoint(2.9, 100.0),
     )
     assert calculate_battery_percentage(2.55, profile) == 25.0
+
+
+@pytest.mark.parametrize("flags,expected", [(0x42, 1), (0x52, 0), (0x62, 2)])
+def test_m531_advert_matches_physical_state_and_status(flags, expected):
+    """Use the M531 aliases without changing the original state fields."""
+    profile = get_model_profile("M531")
+    assert profile.supports_remote_lock and profile.use_advertisement_state_aliases
+    payload = bytearray(build_advertisement_payload(board_model=21))
+    payload[-2] = flags
+    advert = parse_advertisement_data(
+        bytes(payload),
+        use_advertisement_state_aliases=profile.use_advertisement_state_aliases,
+    )
+    status = parse_status_response(build_status_payload(raw_state_nibble=flags >> 4))
+    assert advert.lock_state == status.lock_state == expected
+    assert advert.raw_state_bits == (flags >> 4) & 3
+    assert advert.state_flags == flags
+    assert not advert.opens_clockwise
+    assert advert.raw_state_label == (
+        "jammed" if expected == 2 else status.raw_state_label
+    )
+
+
+def test_advertisement_aliases_are_opt_in_and_preserve_orientation():
+    """Protect all default state bytes and every non-alias on both orientations."""
+    assert {p.key for p in MODEL_PROFILES if p.use_advertisement_state_aliases} == {
+        "m531"
+    }
+    payload = bytearray(build_advertisement_payload())
+    for flags in range(256):
+        payload[-2] = flags
+        original = parse_advertisement_data(bytes(payload))
+        bits = (flags >> 4) & 3
+        expected = 1 - bits if flags & 0x80 and bits < 2 else bits
+        assert original.lock_state == expected
+        enabled = parse_advertisement_data(
+            bytes(payload), use_advertisement_state_aliases=True
+        )
+        if (flags >> 4) & 7 in (4, 5):
+            assert enabled.lock_state == 1 - bits
+        else:
+            assert enabled == original
 
 
 def test_parsers_decode_advert_and_status_frames() -> None:
