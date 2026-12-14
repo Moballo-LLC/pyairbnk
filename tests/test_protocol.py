@@ -5,6 +5,9 @@ from __future__ import annotations
 import pytest
 
 from pyairbnk import (
+    MODEL_PROFILES,
+    OPERATION_LOCK,
+    OPERATION_UNLOCK,
     AirbnkProtocolError,
     BatteryBreakpoint,
     battery_profile_from_legacy_thresholds,
@@ -13,6 +16,7 @@ from pyairbnk import (
     decrypt_bootstrap,
     extract_manufacturer_payload,
     generate_operation_code,
+    get_model_profile,
     parse_advertisement_data,
     parse_status_response,
     serial_numbers_match,
@@ -118,6 +122,22 @@ def test_operation_code_generation_is_stable() -> None:
     assert operation[:3] == b"\xaa\x10\x1a"
 
 
+def test_m531_does_not_reverse_commands() -> None:
+    """Identical synthetic credentials must yield the same command per intent."""
+    commands = {}
+    for model in ("B100", "M531"):
+        fixture = build_bootstrap_fixture(lock_model=model)
+        bootstrap = decrypt_bootstrap(
+            fixture["lock_sn"], fixture["new_sninfo"], fixture["app_key"]
+        )
+        commands[model] = [
+            generate_operation_code(op, 42, bootstrap, timestamp=1_700_000_000)
+            for op in (OPERATION_LOCK, OPERATION_UNLOCK)
+        ]
+    assert commands["B100"][0] != commands["B100"][1]
+    assert commands["M531"] == commands["B100"]
+
+
 def test_legacy_thresholds_preserve_three_point_curve() -> None:
     """Legacy voltage thresholds should translate into 0/50/100 points."""
 
@@ -129,6 +149,57 @@ def test_legacy_thresholds_preserve_three_point_curve() -> None:
         BatteryBreakpoint(2.9, 100.0),
     )
     assert calculate_battery_percentage(2.55, profile) == 25.0
+
+
+@pytest.mark.parametrize("flags,expected", [(0x42, 1), (0x52, 0), (0x62, 2)])
+def test_m531_advert_matches_physical_state_and_status(
+    flags: int, expected: int
+) -> None:
+    """Use the M531 aliases without changing the original state fields."""
+    profile = get_model_profile("M531")
+    assert profile.supports_remote_lock and profile.use_advertisement_state_aliases
+    payload = bytearray(
+        build_advertisement_payload(
+            serial_fragment="M531TEST0", board_model=21, firmware_version=(1, 2, 4)
+        )
+    )
+    payload[-2] = flags
+    advert = parse_advertisement_data(
+        bytes(payload),
+        use_advertisement_state_aliases=profile.use_advertisement_state_aliases,
+    )
+    status = parse_status_response(build_status_payload(raw_state_nibble=flags >> 4))
+    assert advert.lock_state == status.lock_state == expected
+    assert advert.raw_state_bits == (flags >> 4) & 3
+    assert advert.state_flags == flags
+    assert not advert.opens_clockwise
+    assert advert.raw_state_label == (
+        "jammed" if expected == 2 else status.raw_state_label
+    )
+
+
+def test_advertisement_aliases_are_opt_in_and_preserve_orientation() -> None:
+    """Protect all default state bytes and every non-alias on both orientations."""
+    assert {p.key for p in MODEL_PROFILES if p.use_advertisement_state_aliases} == {
+        "m531"
+    }
+    payload = bytearray(build_advertisement_payload())
+    for flags in range(256):
+        payload[-2] = flags
+        original = parse_advertisement_data(bytes(payload))
+        bits = (flags >> 4) & 3
+        expected = 1 - bits if flags & 0x80 and bits < 2 else bits
+        assert original.lock_state == expected
+        enabled = parse_advertisement_data(
+            bytes(payload), use_advertisement_state_aliases=True
+        )
+        assert enabled.state_flags == original.state_flags == flags
+        assert enabled.opens_clockwise == original.opens_clockwise == bool(flags & 0x80)
+        assert enabled.raw_state_bits == original.raw_state_bits == bits
+        if ((flags >> 4) & 7) in (4, 5):
+            assert enabled.lock_state == 1 - bits
+        else:
+            assert enabled == original
 
 
 def test_parsers_decode_advert_and_status_frames() -> None:

@@ -22,6 +22,7 @@ class ModelProfile:
     default_battery_profile: tuple[BatteryBreakpoint, ...]
     supports_remote_lock: bool = False
     validated: bool = False
+    use_advertisement_state_aliases: bool = False
 
 
 @dataclass(frozen=True, slots=True)
