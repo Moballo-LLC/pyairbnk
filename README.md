@@ -32,6 +32,29 @@ fixtures rather than equivalent field testing. Other non-empty Airbnk lock model
 names fall back to a generic provisional profile so newly observed locks can be
 tested without being described as live-validated.
 
+### M531 advertisement state
+
+The provisional M531 profile enables remote locking and uses the same state
+codes for advertisements and command responses on the reported board 21,
+firmware 1.2.4. Pass the profile setting when decoding a known lock:
+
+```python
+from pyairbnk import get_model_profile, parse_advertisement_data
+
+profile = get_model_profile(lock_model)
+advert = parse_advertisement_data(
+    payload,
+    expected_lock_sn=lock_sn,
+    use_advertisement_state_aliases=profile.use_advertisement_state_aliases,
+)
+```
+
+Without this argument, discovery and existing callers keep the original
+orientation-based decoding. When enabled, code 4 means locked and code 5
+means unlocked. The raw two-bit field stays unchanged. This option does
+not swap commands. Preserve any per-lock command and decoding overrides
+when adopting the profile.
+
 ## Installation
 
 ```bash

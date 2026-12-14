@@ -4,7 +4,9 @@
 
 - Enable remote locking in the M531 profile and support its advertisement
   state aliases. Pass `use_advertisement_state_aliases` from the model profile
-  to `parse_advertisement_data` to opt in. Existing calls are unchanged.
+  to `parse_advertisement_data` to opt in. The diagnostic labels for these
+  states are `locked_alias_4` and `unlocked_alias_5`. Existing parser calls
+  are unchanged. Keep saved command permissions when updating existing locks.
 
 ## 1.2.1
 
