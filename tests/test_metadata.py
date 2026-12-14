@@ -9,8 +9,6 @@ from re import escape
 import pytest
 import yaml
 
-import pytest
-
 from pyairbnk import (
     MODEL_PROFILE_BY_KEY,
     MODEL_PROFILES,
@@ -75,6 +73,16 @@ def test_sensitive_bootstrap_and_session_values_are_absent_from_repr():
     assert "secret" not in repr(session)
 
 
+class _WorkflowLoader(yaml.BaseLoader):
+    """Preserve string job IDs and reject ambiguous duplicate keys."""
+
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise ValueError("Duplicate workflow key")
+        return mapping
+
+
 def _contents_permission(permissions: dict[str, str] | str) -> str:
     if isinstance(permissions, str):
         return {"read-all": "read", "write-all": "write"}[permissions]
@@ -82,12 +90,15 @@ def _contents_permission(permissions: dict[str, str] | str) -> str:
 
 
 def _assert_release_contents_permissions(text: str) -> None:
-    # Keep job IDs such as `on` and `yes` from collapsing into a boolean key.
-    workflow = yaml.load(text, Loader=yaml.BaseLoader)
+    workflow = yaml.load(text, Loader=_WorkflowLoader)
     default_permissions = workflow["permissions"]
-    contents_by_job = {
-        name: _contents_permission(job.get("permissions", default_permissions))
+    effective = {
+        name: job.get("permissions", default_permissions)
         for name, job in workflow["jobs"].items()
+    }
+    contents_by_job = {
+        name: _contents_permission(permissions)
+        for name, permissions in effective.items()
     }
     writers = {name for name, access in contents_by_job.items() if access == "write"}
 
@@ -95,7 +106,17 @@ def _assert_release_contents_permissions(text: str) -> None:
         f"Unexpected contents writers: {sorted(writers)}"
     )
     assert _contents_permission(default_permissions) == "read"
-    assert contents_by_job["build"] == "read"
+    assert contents_by_job.get("build") == "read"
+    assert contents_by_job.get("publish-pypi") == "none"
+    assert effective["publish-pypi"] == {"id-token": "write"}
+    assert effective["github-release"] == {"contents": "write"}
+
+    # Only the two publishing jobs may request a write scope.
+    for name, permissions in [("default", default_permissions), *effective.items()]:
+        if name not in {"github-release", "publish-pypi"} and isinstance(
+            permissions, dict
+        ):
+            assert set(permissions.values()) <= {"read", "none"}, name
 
 
 def test_release_workflow_grants_write_only_to_the_release_job() -> None:
@@ -129,3 +150,51 @@ jobs:
     message = escape(f"Unexpected contents writers: {writers}")
     with pytest.raises(AssertionError, match=message):
         _assert_release_contents_permissions(text)
+
+
+_VALID_RELEASE = """\
+permissions: read-all
+jobs:
+  build: {permissions: {contents: read}}
+  github-release: {permissions: {contents: write}}
+  publish-pypi: {permissions: {id-token: write}}
+  report: {permissions: {}}
+  yes: {}
+  on: {}
+"""
+
+
+def test_release_accepts_scoped_overrides_and_inherited_read() -> None:
+    _assert_release_contents_permissions(_VALID_RELEASE)
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        ("read-all", "{contents: read, packages: write}"),
+        ("contents: read", "contents: read, id-token: write"),
+        ("contents: read", "contents: none"),
+        ("{contents: write}", "write-all"),
+        ("publish-pypi:", "renamed:"),
+        ("id-token: write", "id-token: none"),
+        ("id-token: write", "id-token: write, contents: read"),
+        ("report: {permissions: {}}", "report: {permissions: {actions: write}}"),
+        ("read-all", "{}"),
+    ],
+)
+def test_release_rejects_permission_regressions(
+    original: str, replacement: str
+) -> None:
+    assert _VALID_RELEASE.count(original) == 1
+    with pytest.raises(AssertionError):
+        _assert_release_contents_permissions(
+            _VALID_RELEASE.replace(original, replacement)
+        )
+
+
+def test_release_rejects_duplicate_permissions() -> None:
+    ambiguous = _VALID_RELEASE.replace(
+        "contents: read", "contents: write, contents: read"
+    )
+    with pytest.raises(ValueError, match="Duplicate workflow key"):
+        _assert_release_contents_permissions(ambiguous)
