@@ -86,7 +86,7 @@ jobs:
         with:
           name: release-notes
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@v3.1.1
         with:
           body_path: release-notes.md
           files: dist/*
